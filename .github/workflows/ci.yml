@@ -4,6 +4,7 @@ on:
   push:
     branches: [rust]
   pull_request:
+    branches: [rust]
   workflow_dispatch:
 
 permissions:
@@ -23,13 +24,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # rust-toolchain.toml pins 1.98.0 with clippy and rustfmt.
-      - name: Install toolchain
-        run: rustup show active-toolchain || rustup toolchain install
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b7d1c7a52e0 # v2.9.3
       - name: Format
         run: cargo fmt --all --check
       - name: Clippy
@@ -38,12 +36,13 @@ jobs:
         run: cargo test --locked
 
   windows-gnu:
+    if: github.event_name != 'pull_request'
     name: Windows x64 binary (cross, gnu)
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     needs: check
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Install cross toolchain
@@ -51,7 +50,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends mingw-w64 cmake nasm
           rustup target add x86_64-pc-windows-gnu
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b7d1c7a52e0 # v2.9.3
         with:
           key: windows-gnu
       - name: Build
@@ -60,7 +59,7 @@ jobs:
         run: |
           cd target/x86_64-pc-windows-gnu/release
           sha256sum armavita-meta-ads-mcp.exe > armavita-meta-ads-mcp.exe.sha256
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: armavita-meta-ads-mcp-windows-x64
           path: |
