@@ -609,9 +609,7 @@ fn tighten_file_permissions(_path: &Path) -> io::Result<()> {
     Ok(())
 }
 
-/// Atomically replace `destination`. `fs::rename` replaces an existing file on
-/// every platform (on Windows through `MoveFileExW` with
-/// `MOVEFILE_REPLACE_EXISTING`), so the cache is never briefly missing.
+/// Replace the existing cache without deleting it before the rename.
 fn replace_file(source: &Path, destination: &Path) -> io::Result<()> {
     fs::rename(source, destination)
 }

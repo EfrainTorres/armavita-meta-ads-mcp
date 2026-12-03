@@ -551,10 +551,10 @@ fn build_create_request(input: &CreateAdSetInput) -> Result<MutationRequest, Pub
     form.push(("campaign_id".to_owned(), campaign_id));
     form.push((
         "optimization_goal".to_owned(),
-        wire_enum(input.optimization_goal),
+        wire_enum(input.optimization_goal)?,
     ));
-    form.push(("billing_event".to_owned(), wire_enum(input.billing_event)));
-    form.push(("status".to_owned(), wire_enum(input.status)));
+    form.push(("billing_event".to_owned(), wire_enum(input.billing_event)?));
+    form.push(("status".to_owned(), wire_enum(input.status)?));
     append_create_budget(&mut form, &input.budget, input.end_time)?;
     form.push(("targeting".to_owned(), encode_targeting(&input.targeting)?));
     append_bid(&mut form, input.bid.as_ref())?;
@@ -594,13 +594,13 @@ fn build_update_request(input: &UpdateAdSetInput) -> Result<MutationRequest, Pub
         ));
     }
     if let Some(status) = input.status {
-        form.push(("status".to_owned(), wire_enum(status)));
+        form.push(("status".to_owned(), wire_enum(status)?));
     }
     if let Some(goal) = input.optimization_goal {
-        form.push(("optimization_goal".to_owned(), wire_enum(goal)));
+        form.push(("optimization_goal".to_owned(), wire_enum(goal)?));
     }
     if let Some(event) = input.billing_event {
-        form.push(("billing_event".to_owned(), wire_enum(event)));
+        form.push(("billing_event".to_owned(), wire_enum(event)?));
     }
     if let Some(budget) = &input.budget {
         append_update_budget(&mut form, budget)?;
@@ -644,7 +644,7 @@ fn build_clone_request(input: &CloneAdSetInput) -> Result<MutationRequest, Publi
             "deep_copy".to_owned(),
             input.deep_copy.unwrap_or(false).to_string(),
         ),
-        ("status_option".to_owned(), wire_enum(input.status)),
+        ("status_option".to_owned(), wire_enum(input.status)?),
     ];
     if let Some(campaign_id) = &input.target_campaign_id {
         form.push((
@@ -683,7 +683,7 @@ fn append_common_fields(
         ));
     }
     if let Some(destination_type) = destination_type {
-        form.push(("destination_type".to_owned(), wire_enum(destination_type)));
+        form.push(("destination_type".to_owned(), wire_enum(destination_type)?));
     }
     if let Some(placement) = placement_soft_opt_out {
         validate_placement_soft_opt_out(placement)?;
@@ -1129,7 +1129,7 @@ fn encode_rename(rename: &AdSetCopyRename) -> Result<String, PublicError> {
     }
     encode_nested(
         &RenameOptions {
-            rename_strategy: wire_enum(rename.strategy),
+            rename_strategy: wire_enum(rename.strategy)?,
             rename_prefix: prefix.as_deref(),
             rename_suffix: suffix.as_deref(),
         },
@@ -1197,12 +1197,12 @@ fn invalid_store_url() -> PublicError {
     )
 }
 
-fn wire_enum<T: Serialize>(value: T) -> String {
-    // Wire enums always serialize as strings; anything else would be a bug, and an
-    // empty value makes Meta reject the request instead of aborting the server.
+fn wire_enum<T: Serialize>(value: T) -> Result<String, PublicError> {
     match serde_json::to_value(value) {
-        Ok(Value::String(value)) => value,
-        _ => String::new(),
+        Ok(Value::String(value)) => Ok(value),
+        _ => Err(PublicError::internal(
+            "ad-set option did not encode as a string",
+        )),
     }
 }
 

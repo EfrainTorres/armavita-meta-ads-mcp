@@ -616,8 +616,12 @@ fn build_users_request(
             Value::Array(
                 normalized_data
                     .into_iter()
-                    .map(|row| Value::String(row.into_iter().next().unwrap_or_default()))
-                    .collect(),
+                    .map(|row| {
+                        row.into_iter().next().map(Value::String).ok_or_else(|| {
+                            PublicError::internal("validated scalar audience row is empty")
+                        })
+                    })
+                    .collect::<Result<Vec<_>, _>>()?,
             ),
         );
     } else {

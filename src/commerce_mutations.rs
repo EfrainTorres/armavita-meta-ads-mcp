@@ -656,10 +656,14 @@ fn provider_batch_product(input: BatchProductUpsert) -> Result<ProviderBatchProd
         currency.as_deref(),
     )?;
     let currency = currency.map(normalize_currency).transpose()?;
-    let price =
-        price_amount.map(|amount| format!("{amount} {}", currency.as_deref().unwrap_or_default()));
-    let sale_price = sale_price_amount
-        .map(|amount| format!("{amount} {}", currency.as_deref().unwrap_or_default()));
+    let encode_price = |amount: String| {
+        let currency = currency
+            .as_deref()
+            .ok_or_else(|| PublicError::internal("validated catalog price has no currency"))?;
+        Ok::<_, PublicError>(format!("{amount} {currency}"))
+    };
+    let price = price_amount.map(encode_price).transpose()?;
+    let sale_price = sale_price_amount.map(encode_price).transpose()?;
     let product = ProviderBatchProduct {
         title: optional_text(title, MAX_NAME_CHARS, "title")?,
         description: optional_text(description, MAX_DESCRIPTION_CHARS, "description")?,
