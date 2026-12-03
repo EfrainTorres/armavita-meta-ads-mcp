@@ -268,7 +268,7 @@ pub(crate) struct CreateBusinessAssetInput {
     pub kind: CreateBusinessAssetKind,
     /// Business ID, except account_pixel and publisher_block_list use ad account ID.
     pub parent_id: String,
-    /// Official v26 creation fields. Most require name; business users require email/role and may send an invitation. No token generation.
+    /// Supported creation fields. Most require name; business users require email/role and may send an invitation. No token generation.
     pub fields: Map<String, Value>,
 }
 
@@ -278,7 +278,7 @@ pub(crate) struct UpdateBusinessAssetInput {
     /// Business, ad_account, pixel, business_user, or publisher_block_list; system-user node updates are unavailable.
     pub kind: BusinessAssetKind,
     pub object_id: String,
-    /// Official v26 writable fields. Pixel: matching/cookie/data-use settings; account: spend_cap, timezone_id, name; blocklist: structured spec.
+    /// Supported writable fields. Pixel: matching/cookie/data-use settings; account: spend_cap, timezone_id, name; blocklist: structured spec.
     pub fields: Map<String, Value>,
     /// Required for replacing blocklist specs/user access, removing CAPI business access, or clearing/resetting spending limits.
     #[schemars(
@@ -481,7 +481,7 @@ impl MetaAdsServer {
 fn invalid(message: impl Into<String>) -> PublicError {
     PublicError::invalid_input(
         message,
-        "Use the documented v26 fields for this asset; keep credentials outside tools",
+        "Use the documented fields for this asset; keep credentials outside tools",
     )
 }
 fn asset_id(kind: BusinessAssetKind, raw: &str) -> Result<String, PublicError> {
@@ -903,11 +903,7 @@ fn update_contract(kind: BusinessAssetKind) -> Result<&'static [&'static str], P
         ],
         // SDK 26.0.0 publisherblocklist.py:114.
         PublisherBlockList => &["spec"],
-        SystemUser => {
-            return Err(invalid(
-                "The v26 SDK has no system-user node update contract",
-            ));
-        }
+        SystemUser => return Err(invalid("System-user updates are unavailable")),
     })
 }
 

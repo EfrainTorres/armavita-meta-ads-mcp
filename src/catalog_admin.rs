@@ -302,7 +302,7 @@ pub(crate) struct WriteCatalogObjectInput {
     pub operation: CatalogWriteOperation,
     /// Create: business ID for catalog; catalog ID for sets/feeds/items/groups; feed ID for rules/schedules. Update: object ID.
     pub target_id: String,
-    /// Official v26 fields. Common fields: name, filter (sets), schedule/update_schedule (feeds), attribute/rule_type/params (rules). Schedules must be objects with credential-free HTTPS URLs.
+    /// Supported fields. Common fields: name, filter (sets), schedule/update_schedule (feeds), attribute/rule_type/params (rules). Schedules must be objects with credential-free HTTPS URLs.
     pub fields: Map<String, Value>,
     /// Required when enabling feed deletion; otherwise omit.
     #[schemars(
@@ -499,6 +499,7 @@ pub(crate) struct CreateFeedErrorReportInput {
 pub(crate) enum CatalogAdConfigurationAction {
     CreateCategories,
     UpdateGeneratedImages,
+    /// Requires Collaborative Ads access. Availability on v27 is unconfirmed.
     SetCollaborativeImageBank,
     SubmitMarketplaceDeals,
     SubmitMarketplaceSellers,
@@ -608,7 +609,7 @@ impl MetaAdsServer {
 
     #[tool(
         name = "write_catalog_object",
-        description = "Create or update a catalog, product set, feed, feed rule, schedule, group, or supported item. Fields follow Graph v26; creation may duplicate objects. Feed deletion requires explicit acknowledgement.",
+        description = "Create or update a catalog, product set, feed, feed rule, schedule, group, or supported item. Fields follow Graph v27; creation may duplicate objects. Feed deletion requires explicit acknowledgement.",
         annotations(
             read_only_hint = false,
             destructive_hint = true,

@@ -30,10 +30,10 @@ pub struct GrantBrandedContentAdPermissionInput {
     /// Numeric brand Instagram professional-account ID.
     #[schemars(length(min = 1, max = 64), regex(pattern = "^[0-9]{1,64}$"))]
     pub instagram_business_account_id: String,
-    /// Numeric creator Instagram account ID (`creator_instagram_account` in Meta v26).
+    /// Numeric creator Instagram account ID (`creator_instagram_account` in Meta's API).
     #[schemars(length(min = 1, max = 64), regex(pattern = "^[0-9]{1,64}$"))]
     pub creator_instagram_account: String,
-    /// Creator username without `@` (`creator_instagram_username` in Meta v26).
+    /// Creator username without `@` (`creator_instagram_username` in Meta's API).
     #[schemars(length(min = 1, max = 30), regex(pattern = "^[A-Za-z0-9._]{1,30}$"))]
     pub creator_instagram_username: String,
 }
@@ -46,10 +46,10 @@ pub struct RevokeBrandedContentAdPermissionInput {
     /// Numeric brand Instagram professional-account ID.
     #[schemars(length(min = 1, max = 64), regex(pattern = "^[0-9]{1,64}$"))]
     pub instagram_business_account_id: String,
-    /// Numeric creator Instagram account ID (`creator_instagram_account` in Meta v26).
+    /// Numeric creator Instagram account ID (`creator_instagram_account` in Meta's API).
     #[schemars(length(min = 1, max = 64), regex(pattern = "^[0-9]{1,64}$"))]
     pub creator_instagram_account: String,
-    /// Creator username without `@` (`creator_instagram_username` in Meta v26).
+    /// Creator username without `@` (`creator_instagram_username` in Meta's API).
     #[schemars(length(min = 1, max = 30), regex(pattern = "^[A-Za-z0-9._]{1,30}$"))]
     pub creator_instagram_username: String,
     /// Exact phrase proving the operator approved this removal.
@@ -62,7 +62,7 @@ pub struct RevokeBrandedContentAdPermissionInput {
 
 /// Create a bounded budget-to-reach quote for reservation planning. This does
 /// not reserve inventory and exposes only the common Page/optional-Instagram
-/// subset of Meta v26.
+/// subset of Meta's reservation inputs.
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CreateReachFrequencyPredictionInput {
@@ -100,6 +100,39 @@ pub struct CreateReachFrequencyPredictionInput {
     /// Optional positive lifetime frequency cap.
     #[schemars(range(min = 1))]
     pub frequency_cap: Option<u16>,
+    /// Optional reservation inventory type. Meta derives saturation for Ads Burst and Ads Super Burst.
+    pub product_type: Option<ReservationProductType>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum ReservationProductType {
+    Standard,
+    AdsBurst,
+    AdsSuperBurst,
+    ReelsTrendingAds,
+}
+
+impl ReservationProductType {
+    const ALL: [Self; 4] = [
+        Self::Standard,
+        Self::AdsBurst,
+        Self::AdsSuperBurst,
+        Self::ReelsTrendingAds,
+    ];
+
+    pub(crate) const fn as_str(self) -> &'static str {
+        match self {
+            Self::Standard => "STANDARD",
+            Self::AdsBurst => "ADS_BURST",
+            Self::AdsSuperBurst => "ADS_SUPER_BURST",
+            Self::ReelsTrendingAds => "REELS_TRENDING_ADS",
+        }
+    }
+
+    pub(crate) fn is_wire_value(value: &str) -> bool {
+        Self::ALL.into_iter().any(|kind| kind.as_str() == value)
+    }
 }
 
 #[derive(Debug, Clone, Copy, Deserialize, Serialize, JsonSchema)]
@@ -133,8 +166,8 @@ impl ReservationObjective {
     }
 }
 
-/// Create one API-backed Threads account through a zero-parameter v26 POST.
-/// Meta v26 creatives do not accept the returned ID, and repeat behavior is unspecified.
+/// Create one API-backed Threads account through a zero-parameter POST.
+/// Meta ad creatives do not accept the returned ID, and repeat behavior is unspecified.
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CreateThreadsAccountInput {
@@ -413,6 +446,9 @@ fn build_prediction_request(
     if let Some(frequency_cap) = input.frequency_cap {
         form.push(("frequency_cap".to_owned(), frequency_cap.to_string()));
     }
+    if let Some(product_type) = input.product_type {
+        form.push(("product_type".to_owned(), product_type.as_str().to_owned()));
+    }
 
     Ok(MutationRequest {
         endpoint: format!("{account_id}/reachfrequencypredictions"),
@@ -623,9 +659,10 @@ mod tests {
 
     use super::{
         CreateReachFrequencyPredictionInput, CreateThreadsAccountInput, ReservationGender,
-        ReservationObjective, RevokeBrandedContentAdPermissionInput, ThreadsAccountMode,
-        build_permission_request, build_prediction_request, build_threads_request,
-        confirmed_permission_revocation, created_numeric_id, revoke_branded_content_ad_permission,
+        ReservationObjective, ReservationProductType, RevokeBrandedContentAdPermissionInput,
+        ThreadsAccountMode, build_permission_request, build_prediction_request,
+        build_threads_request, confirmed_permission_revocation, created_numeric_id,
+        revoke_branded_content_ad_permission,
     };
 
     const NOW: u64 = 2_000_000_000;
@@ -692,7 +729,7 @@ mod tests {
 
     #[tokio::test]
     async fn revoke_validates_acknowledgement_before_auth_or_network() {
-        let graph = GraphClient::new(&MetaConfig::for_test("http://127.0.0.1:9/v26.0", None))
+        let graph = GraphClient::new(&MetaConfig::for_test("http://127.0.0.1:9/v27.0", None))
             .expect("test client");
         let input = |acknowledgement: &str| RevokeBrandedContentAdPermissionInput {
             instagram_business_account_id: "123".to_owned(),
@@ -732,6 +769,7 @@ mod tests {
                 gender: Some(ReservationGender::Female),
                 objective: Some(ReservationObjective::VideoViews),
                 frequency_cap: Some(3),
+                product_type: Some(ReservationProductType::AdsSuperBurst),
             },
             NOW,
         )
@@ -752,6 +790,7 @@ mod tests {
                     "{\"geo_locations\":{\"countries\":[\"US\"]},\"age_min\":18,\"age_max\":65,\"genders\":[2]}".to_owned()
                 ),
                 ("frequency_cap".to_owned(), "3".to_owned()),
+                ("product_type".to_owned(), "ADS_SUPER_BURST".to_owned()),
             ]
         );
     }
@@ -771,6 +810,7 @@ mod tests {
             gender: None,
             objective: None,
             frequency_cap: None,
+            product_type: None,
         };
         let request = build_prediction_request(&valid, NOW).unwrap();
         assert_eq!(request.form[1].1, "[\"456\"]");

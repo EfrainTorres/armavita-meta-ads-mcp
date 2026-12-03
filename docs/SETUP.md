@@ -1,6 +1,7 @@
 # Setup
 
-The [README](../README.md) covers the quick start. This page covers the extra settings.
+See the [README](../README.md) for the quick start and the
+[migration guide](MIGRATION.md#upgrading-to-meta-api-v27) for Meta API v27 changes.
 
 ## Build and run
 

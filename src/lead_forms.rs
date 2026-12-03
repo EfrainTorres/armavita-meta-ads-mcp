@@ -23,8 +23,9 @@ const FORM_DETAIL_FIELDS: &str = "id,name,status,page_id,locale,questions,privac
 const LEAD_FIELDS: &str = "id,created_time,form_id,ad_id,is_organic";
 const LEAD_DETAIL_FIELDS: &str =
     "id,created_time,form_id,ad_id,field_data,custom_disclaimer_responses";
-// Meta Business SDK v26.0.1 Page.create_lead_gen_form. File parts are separate inputs.
+// Meta Business SDK v27.0.1 Page.create_lead_gen_form. File parts are separate inputs.
 const CREATE_FIELDS: &[&str] = &[
+    "ad_account_id",
     "allow_organic_lead_retrieval",
     "block_display_for_non_targeted_viewer",
     "context_card",
@@ -36,6 +37,7 @@ const CREATE_FIELDS: &[&str] = &[
     "is_phone_sms_verify_enabled",
     "locale",
     "name",
+    "phone_otp_verification_type",
     "privacy_policy",
     "question_page_custom_headline",
     "questions",
@@ -48,7 +50,7 @@ const CREATE_FIELDS: &[&str] = &[
 #[serde(deny_unknown_fields)]
 pub(crate) struct ReadLeadDataInput {
     pub target: LeadReadTarget,
-    /// Select extra fields, including field_data for submitted answers; default pages are compact.
+    /// Select fields such as phone_otp_verification_type for a form or field_data for lead answers.
     pub options: Option<ReadOptions>,
 }
 
@@ -89,8 +91,10 @@ pub(crate) enum LeadSource {
 #[serde(deny_unknown_fields)]
 pub(crate) struct CreateLeadFormInput {
     pub page_id: String,
-    /// v26 form fields: name, locale, questions, privacy_policy, plus optional context_card,
-    /// custom_disclaimer, thank_you_page, tracking_parameters and quality/consent settings.
+    /// Form fields include name, locale, questions, privacy_policy, and optional quality settings.
+    /// For phone verification, use phone_otp_verification_type (NOT_ENABLED, OTP_REQUIRED, or
+    /// OTP_OPTIONAL) or the legacy is_phone_sms_verify_enabled. OTP_OPTIONAL requires ad_account_id
+    /// for an eligible ad account you can write to.
     pub fields: Map<String, Value>,
     /// Optional JPEG/PNG below 15 MiB, relative to META_MEDIA_ROOT. Requires pages_manage_posts.
     #[schemars(length(min = 1, max = 1024))]
@@ -304,7 +308,36 @@ fn create_request(input: &CreateLeadFormInput) -> Result<(String, Params), Publi
             )?;
         }
     }
-    let params = graph_tools::form_fields(&input.fields, CREATE_FIELDS)?;
+    let otp = match input.fields.get("phone_otp_verification_type") {
+        None => None,
+        Some(value) => match value.as_str() {
+            Some(mode @ ("NOT_ENABLED" | "OTP_REQUIRED" | "OTP_OPTIONAL")) => Some(mode),
+            _ => {
+                return Err(invalid(
+                    "phone_otp_verification_type must be NOT_ENABLED, OTP_REQUIRED, or OTP_OPTIONAL",
+                ));
+            }
+        },
+    };
+    if otp.is_some() && input.fields.contains_key("is_phone_sms_verify_enabled") {
+        return Err(invalid(
+            "Choose either phone_otp_verification_type or is_phone_sms_verify_enabled",
+        ));
+    }
+    if otp == Some("OTP_OPTIONAL") && !input.fields.contains_key("ad_account_id") {
+        return Err(invalid("OTP_OPTIONAL requires an eligible ad_account_id"));
+    }
+    let mut params = graph_tools::form_fields(&input.fields, CREATE_FIELDS)?;
+    if let Some((_, id)) = params.iter_mut().find(|(name, _)| name == "ad_account_id") {
+        let digits = crate::meta_ids::ad_account_digits(id)
+            .filter(|digits| digits.parse::<i64>().is_ok_and(|id| id > 0))
+            .ok_or_else(|| {
+                invalid("ad_account_id must be a positive numeric Meta ad account ID")
+            })?;
+        if digits != id {
+            *id = digits.to_owned();
+        }
+    }
     Ok((format!("{page_id}/leadgen_forms"), params))
 }
 
@@ -567,7 +600,7 @@ impl MetaAdsServer {
 
     #[tool(
         name = "create_lead_form",
-        description = "Create an Instant Form on a Page using bounded v26 questions, privacy policy, thank-you page and quality settings. Requires Page advertising access; content changes require a new form.",
+        description = "Create an Instant Form on a Page using bounded questions, privacy policy, phone verification and quality settings. Requires Page advertising access; content changes require a new form.",
         annotations(
             read_only_hint = false,
             destructive_hint = false,
@@ -741,6 +774,7 @@ mod tests {
             ("status", json!("DELETED")),
             ("cover_photo", json!("/tmp/photo.jpg")),
             ("questions", json!([])),
+            ("phone_otp_verification_type", json!("ALWAYS")),
         ] {
             let mut input = form();
             input.fields.insert(key.into(), value);
@@ -782,6 +816,84 @@ mod tests {
             json!({"button_type":"VIEW_ON_FACEBOOK"}),
         );
         assert!(create_request(&gated).is_ok());
+    }
+
+    #[test]
+    fn v27_phone_verification_preserves_legacy_and_requires_an_account_for_optional() {
+        let field = "phone_otp_verification_type";
+        let mut input = form();
+        input
+            .fields
+            .insert("is_phone_sms_verify_enabled".into(), json!(true));
+        let (_, legacy) = create_request(&input).unwrap();
+        assert!(legacy.contains(&("is_phone_sms_verify_enabled".into(), "true".into())));
+        input.fields.insert(field.into(), json!("OTP_REQUIRED"));
+        assert!(create_request(&input).is_err());
+
+        input.fields.remove("is_phone_sms_verify_enabled");
+        for mode in ["NOT_ENABLED", "OTP_REQUIRED"] {
+            input.fields.insert(field.into(), json!(mode));
+            let (_, params) = create_request(&input).unwrap();
+            assert!(params.contains(&(field.into(), mode.into())));
+            assert!(params.iter().all(|(key, _)| key != "ad_account_id"));
+        }
+        input.fields.insert(field.into(), json!("OTP_OPTIONAL"));
+        assert!(create_request(&input).is_err());
+        for id in [json!("act_123"), json!("123"), json!(123)] {
+            input.fields.insert("ad_account_id".into(), id);
+            let (_, params) = create_request(&input).unwrap();
+            assert!(params.contains(&("ad_account_id".into(), "123".into())));
+        }
+        for id in [
+            json!("act_123/path"),
+            json!(null),
+            json!(-1),
+            json!(0),
+            json!(u64::MAX),
+        ] {
+            input.fields.insert("ad_account_id".into(), id);
+            assert!(create_request(&input).is_err());
+        }
+    }
+
+    #[tokio::test]
+    async fn reads_the_v27_phone_verification_field_and_preserves_legacy_null() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let graph = GraphClient::new(&MetaConfig::for_test(
+            format!("http://{}", listener.local_addr().unwrap()),
+            Some("test-token"),
+        ))
+        .unwrap();
+        let server = tokio::spawn(async move {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let mut request = Vec::new();
+            while !request.ends_with(b"\r\n\r\n") {
+                let mut chunk = [0_u8; 1024];
+                let count = socket.read(&mut chunk).await.unwrap();
+                assert!(count > 0);
+                request.extend_from_slice(&chunk[..count]);
+            }
+            let request = String::from_utf8(request).unwrap();
+            assert!(request.starts_with("GET /20?fields="));
+            assert!(request.contains("phone_otp_verification_type"));
+            let body = r#"{"id":"20","phone_otp_verification_type":null}"#;
+            socket.write_all(format!("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).as_bytes()).await.unwrap();
+        });
+        let input: ReadLeadDataInput = serde_json::from_value(json!({
+            "target": {"kind": "form", "form_id": "20"},
+            "options": {"fields": ["id", "phone_otp_verification_type"]}
+        }))
+        .unwrap();
+        let (endpoint, params) = read_request(&input).unwrap();
+        let ToolResponse::Success { data } = graph_tools::read(&graph, &endpoint, params).await
+        else {
+            panic!("expected a successful form read");
+        };
+        assert_eq!(
+            data.result.get("phone_otp_verification_type"),
+            Some(&Value::Null)
+        );
+        server.await.unwrap();
     }
 
     #[test]

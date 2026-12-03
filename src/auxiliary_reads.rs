@@ -48,9 +48,9 @@ impl DerivedMetricScope {
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ListAdCustomDerivedMetricsInput {
-    /// Numeric Meta Business ID. In v26.0 this edge is not on an ad account.
+    /// Numeric Meta Business ID. Use the Business that owns the metric.
     pub business_id: String,
-    /// Optional v26.0 metric scope.
+    /// Optional metric scope.
     pub scope: Option<DerivedMetricScope>,
     /// Number of metrics to return, from 1 through 100. Defaults to 25.
     pub page_size: Option<u16>,
@@ -140,7 +140,7 @@ pub struct AdRecommendation {
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ListBrandedContentAdPermissionsInput {
-    /// Numeric Instagram professional/business account ID (the v26.0 IG User node).
+    /// Numeric Instagram professional/business account ID.
     pub instagram_business_account_id: String,
     /// Optional creator username filter, with or without a leading `@`.
     pub creator_username: Option<String>,
@@ -181,6 +181,9 @@ pub struct BrandedContentPermission {
 pub struct ReadReachFrequencyPredictionInput {
     /// Numeric reach-and-frequency prediction ID.
     pub rf_prediction_id: String,
+    /// Also request the reservation `product_type`. Defaults to false.
+    #[serde(default)]
+    pub include_product_type: bool,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -192,6 +195,9 @@ pub struct ListReachFrequencyPredictionsInput {
     pub page_size: Option<u16>,
     /// Opaque `next_cursor` from the previous response.
     pub page_cursor: Option<String>,
+    /// Also request each reservation `product_type`. Defaults to false.
+    #[serde(default)]
+    pub include_product_type: bool,
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
@@ -218,6 +224,9 @@ pub struct ReachFrequencyPredictionSummary {
     pub currency: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub objective_name: Option<String>,
+    /// Present only when requested; unknown future values pass through.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub product_type: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub start_time: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -261,6 +270,9 @@ pub struct ReachFrequencyPrediction {
     pub currency: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub objective_name: Option<String>,
+    /// Present only when requested; unknown future values pass through.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub product_type: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub start_time: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -467,6 +479,7 @@ struct RawReachFrequencyPrediction {
     buying_type: Option<String>,
     currency: Option<String>,
     objective_name: Option<String>,
+    product_type: Option<String>,
     start_time: Option<String>,
     end_time: Option<String>,
     expiration_time: Option<String>,
@@ -649,7 +662,10 @@ pub(crate) async fn read_reach_frequency_prediction(
             ));
         }
     };
-    let query = vec![("fields".to_owned(), RF_DETAIL_FIELDS.to_owned())];
+    let query = vec![(
+        "fields".to_owned(),
+        prediction_fields(RF_DETAIL_FIELDS, input.include_product_type),
+    )];
     let payload = match graph.get_json(&prediction_id, &query).await {
         Ok(payload) => payload,
         Err(error) => return ToolResponse::error(error),
@@ -687,7 +703,11 @@ pub(crate) async fn list_reach_frequency_predictions(
         Ok(page) => page,
         Err(error) => return ToolResponse::error(error),
     };
-    let query = page_query(RF_LIST_FIELDS, page_size, cursor);
+    let query = page_query(
+        &prediction_fields(RF_LIST_FIELDS, input.include_product_type),
+        page_size,
+        cursor,
+    );
     let payload = match graph
         .get_json(&format!("{account_id}/reachfrequencypredictions"), &query)
         .await
@@ -943,6 +963,7 @@ fn normalize_prediction_summary(
         campaign_id: numeric_value_string(raw.campaign_id),
         currency: bounded_text(raw.currency, 3).0,
         objective_name: bounded_text(raw.objective_name, MAX_METADATA_CHARS).0,
+        product_type: bounded_text(raw.product_type, MAX_METADATA_CHARS).0,
         start_time: bounded_text(raw.start_time, MAX_METADATA_CHARS).0,
         end_time: bounded_text(raw.end_time, MAX_METADATA_CHARS).0,
         expiration_time: bounded_text(raw.expiration_time, MAX_METADATA_CHARS).0,
@@ -969,6 +990,7 @@ fn normalize_prediction(raw: RawReachFrequencyPrediction) -> Option<ReachFrequen
         buying_type: bounded_text(raw.buying_type, MAX_METADATA_CHARS).0,
         currency: bounded_text(raw.currency, 3).0,
         objective_name: bounded_text(raw.objective_name, MAX_METADATA_CHARS).0,
+        product_type: bounded_text(raw.product_type, MAX_METADATA_CHARS).0,
         start_time: bounded_text(raw.start_time, MAX_METADATA_CHARS).0,
         end_time: bounded_text(raw.end_time, MAX_METADATA_CHARS).0,
         expiration_time: bounded_text(raw.expiration_time, MAX_METADATA_CHARS).0,
@@ -1131,6 +1153,14 @@ fn validate_page(
     Ok((page_size, cursor))
 }
 
+fn prediction_fields(base: &str, include_product_type: bool) -> String {
+    if include_product_type {
+        format!("{base},product_type")
+    } else {
+        base.to_owned()
+    }
+}
+
 fn page_query(fields: &str, page_size: u16, cursor: Option<&str>) -> Vec<(String, String)> {
     let mut query = vec![
         ("fields".to_owned(), fields.to_owned()),
@@ -1260,10 +1290,12 @@ mod tests {
 
     use super::{
         DerivedMetricScope, GetThreadsAccountInput, ListAdCustomDerivedMetricsInput,
-        MAX_CURVE_POINTS, ThreadsAccountMode, build_threads_request, normalize_ad_account_id,
-        normalize_prediction, normalize_username, parse_branded_content_permission_page,
-        parse_derived_metric_page, parse_reach_frequency_page, parse_recommendation_page,
-        parse_threads_edge, validate_page,
+        ListReachFrequencyPredictionsInput, MAX_CURVE_POINTS, RF_DETAIL_FIELDS, RF_LIST_FIELDS,
+        ReadReachFrequencyPredictionInput, ThreadsAccountMode, build_threads_request,
+        normalize_ad_account_id, normalize_prediction, normalize_username,
+        parse_branded_content_permission_page, parse_derived_metric_page,
+        parse_reach_frequency_page, parse_recommendation_page, parse_threads_edge,
+        prediction_fields, validate_page,
     };
 
     #[test]
@@ -1404,6 +1436,47 @@ mod tests {
         assert!(!serialized.contains("target_spec"));
         assert!(!serialized.contains("curve_budget_reach"));
         assert!(!serialized.contains("account_id"));
+    }
+
+    #[test]
+    fn product_type_is_requested_only_on_opt_in_and_passes_through() {
+        let read = serde_json::from_value::<ReadReachFrequencyPredictionInput>(
+            json!({"rf_prediction_id": "101"}),
+        )
+        .unwrap();
+        let list = serde_json::from_value::<ListReachFrequencyPredictionsInput>(
+            json!({"ad_account_id": "123"}),
+        )
+        .unwrap();
+        assert!(!read.include_product_type && !list.include_product_type);
+        assert_eq!(prediction_fields(RF_DETAIL_FIELDS, false), RF_DETAIL_FIELDS);
+        assert_eq!(prediction_fields(RF_LIST_FIELDS, false), RF_LIST_FIELDS);
+        assert!(!RF_DETAIL_FIELDS.contains("product_type"));
+        assert!(!RF_LIST_FIELDS.contains("product_type"));
+        assert_eq!(
+            prediction_fields(RF_LIST_FIELDS, true),
+            format!("{RF_LIST_FIELDS},product_type")
+        );
+
+        let payload = json!({"data": [
+            {"id": "101", "product_type": "ADS_BURST"},
+            {"id": "102", "product_type": "FUTURE_PRODUCT"},
+            {"id": "103"}
+        ]});
+        let detail =
+            normalize_prediction(serde_json::from_value(payload["data"][1].clone()).unwrap())
+                .unwrap();
+        assert_eq!(detail.product_type.as_deref(), Some("FUTURE_PRODUCT"));
+        let page = parse_reach_frequency_page(payload, 25).unwrap();
+        assert_eq!(
+            page.predictions[0].product_type.as_deref(),
+            Some("ADS_BURST")
+        );
+        assert!(
+            !serde_json::to_string(&page.predictions[2])
+                .unwrap()
+                .contains("product_type")
+        );
     }
 
     #[test]

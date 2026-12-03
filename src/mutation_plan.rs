@@ -14,6 +14,7 @@ use serde_json::{Map, Value};
 use subtle::ConstantTimeEq;
 
 use crate::{
+    auxiliary_mutations::ReservationProductType,
     bounded_json::{credential_key, credential_value, request_control_key},
     error::{GraphError, PublicError, ToolResponse},
     graph::GraphClient,
@@ -126,7 +127,7 @@ const CUSTOM_AUDIENCE_UPDATE_FIELDS: &[&str] = &[
 // creation. execution_options is server-owned and appended only to the validation request.
 const AD_CREATIVE_UPDATE_FIELDS: &[&str] = &["account_id", "adlabels", "name", "status"];
 
-// v26.0 AdAccount.create_reach_frequency_prediction codegen.
+// AdAccount.create_reach_frequency_prediction in the v27 Business SDK.
 const REACH_FREQUENCY_CREATE_FIELDS: &[&str] = &[
     "action",
     "ad_formats",
@@ -154,11 +155,11 @@ const REACH_FREQUENCY_CREATE_FIELDS: &[&str] = &[
     "is_higher_average_frequency",
     "is_reach_and_frequency_io_buying",
     "is_reserved_buying",
-    "meta_moment_maker_spec",
     "num_curve_points",
     "objective",
     "optimization_goal",
     "prediction_mode",
+    "product_type",
     "reach",
     "rf_prediction_id",
     "rf_prediction_id_to_release",
@@ -201,7 +202,7 @@ pub enum MutationActionInput {
         /// Numeric Meta ad-account ID, with or without `act_`.
         #[schemars(length(min = 1, max = 68), regex(pattern = "^(act_)?[0-9]{1,64}$"))]
         ad_account_id: String,
-        /// Official Graph v26 form fields. Credentials, excluded messaging fields, and execution_options are rejected.
+        /// Supported Graph form fields. Credentials, excluded messaging fields, and execution_options are rejected.
         #[schemars(schema_with = "mutation_fields_schema")]
         fields: Map<String, Value>,
     },
@@ -213,7 +214,7 @@ pub enum MutationActionInput {
         /// Numeric Meta object ID.
         #[schemars(length(min = 1, max = 64), regex(pattern = "^[0-9]{1,64}$"))]
         object_id: String,
-        /// Official Graph v26 form fields. Credentials, excluded messaging fields, and execution_options are rejected.
+        /// Supported Graph form fields. Credentials, excluded messaging fields, and execution_options are rejected.
         #[schemars(schema_with = "mutation_fields_schema")]
         fields: Map<String, Value>,
     },
@@ -759,7 +760,7 @@ fn prepare_write(
         return Err(unsupported_action(resource_type));
     }
     if fields.is_empty() {
-        return Err(invalid("fields must contain at least one Graph v26 field"));
+        return Err(invalid("fields must contain at least one Graph field"));
     }
     if fields.len() > MAX_CALLER_FORM_PAIRS {
         return Err(invalid(
@@ -925,10 +926,43 @@ fn validate_resource_fields(
     action: MutationActionKind,
     fields: &Map<String, Value>,
 ) -> Result<(), PublicError> {
+    if matches!(
+        resource_type,
+        MutationResourceType::AdSet | MutationResourceType::ReachFrequencyPrediction
+    ) && fields.contains_key("meta_moment_maker_spec")
+    {
+        return Err(PublicError::invalid_input(
+            "Meta v27 retired meta_moment_maker_spec",
+            "Use product_type on a reach/frequency prediction to request burst inventory",
+        ));
+    }
     if resource_type == MutationResourceType::AdSet
         && let Some(targeting) = fields.get("targeting")
     {
         crate::graph_tools::validate_threads_placements(targeting)?;
+    }
+    if resource_type == MutationResourceType::CustomAudience
+        && action == MutationActionKind::Create
+        && let Some(spec) = fields.get("lookalike_spec")
+    {
+        let decoded;
+        let spec = if let Some(encoded) = spec.as_str() {
+            decoded = serde_json::from_str::<Value>(encoded)
+                .map_err(|_| invalid("lookalike_spec must be a JSON object"))?;
+            validate_value(&decoded, 1, &mut 0)?;
+            &decoded
+        } else {
+            spec
+        };
+        let spec = spec
+            .as_object()
+            .ok_or_else(|| invalid("lookalike_spec must be a JSON object"))?;
+        if spec.contains_key("country") || spec.contains_key("location_spec") {
+            return Err(PublicError::invalid_input(
+                "Meta v27 removed country and location_spec from lookalike creation",
+                "Set delivery locations on the ad sets that use the lookalike",
+            ));
+        }
     }
     let allowlist = match (resource_type, action) {
         (MutationResourceType::CustomAudience, MutationActionKind::Create) => {
@@ -951,7 +985,7 @@ fn validate_resource_fields(
             .find(|field| !allowlist.contains(&field.as_str()))
     {
         return Err(invalid(format!(
-            "{field} is not an official Graph v26 field for this resource action"
+            "{field} is not supported for this resource action"
         )));
     }
 
@@ -992,6 +1026,15 @@ fn validate_reach_frequency_action(fields: &Map<String, Value>) -> Result<(), Pu
     {
         return Err(invalid(
             "rf_prediction_id_to_release must be a numeric Meta prediction ID",
+        ));
+    }
+    if fields.get("product_type").is_some_and(|value| {
+        !value
+            .as_str()
+            .is_some_and(ReservationProductType::is_wire_value)
+    }) {
+        return Err(invalid(
+            "product_type must be STANDARD, ADS_BURST, ADS_SUPER_BURST, or REELS_TRENDING_ADS",
         ));
     }
     Ok(())
@@ -1523,7 +1566,7 @@ fn hex_lower(bytes: &[u8]) -> String {
 fn invalid(message: impl Into<String>) -> PublicError {
     PublicError::invalid_input(
         message,
-        "Use one supported Graph v26 field set within the published bounds",
+        "Use supported Graph fields within the published bounds",
     )
 }
 
@@ -1542,7 +1585,7 @@ fn bounded_reason(reason: &str) -> Result<String, PublicError> {
 
 fn unsupported_action(resource_type: MutationResourceType) -> PublicError {
     invalid(format!(
-        "{resource_type:?} does not support that action in the v26 mutation-plan registry"
+        "{resource_type:?} does not support that action in mutation plans"
     ))
 }
 
@@ -1888,6 +1931,71 @@ mod tests {
             ))
             .is_err()
         );
+    }
+
+    #[test]
+    fn v27_plans_reject_retired_fields_before_building_a_request() {
+        let retired = json!({"meta_moment_maker_spec": {}});
+        for action in [
+            create(MutationResourceType::AdSet, retired.clone()),
+            update(MutationResourceType::AdSet, retired.clone()),
+            create(MutationResourceType::ReachFrequencyPrediction, retired),
+        ] {
+            assert!(prepare_plan(action).is_err());
+        }
+        for spec in [
+            json!({"country": "US"}),
+            json!({"location_spec": null}),
+            json!(r#"{"country": "US"}"#),
+            json!(r#"{"location_spec": {}}"#),
+            json!(r#"["not an object"]"#),
+        ] {
+            assert!(
+                prepare_plan(create(
+                    MutationResourceType::CustomAudience,
+                    json!({"subtype": "LOOKALIKE", "lookalike_spec": spec}),
+                ))
+                .is_err()
+            );
+        }
+        for spec in [json!({"ratio": 0.01}), json!(r#"{"ratio": 0.01}"#)] {
+            let plan = prepare_plan(create(
+                MutationResourceType::CustomAudience,
+                json!({"subtype": "LOOKALIKE", "lookalike_spec": spec}),
+            ))
+            .unwrap();
+            assert!(plan.validation_form.is_none());
+        }
+    }
+
+    #[test]
+    fn reach_frequency_plan_accepts_v27_inventory_types() {
+        for product in [
+            "STANDARD",
+            "ADS_BURST",
+            "ADS_SUPER_BURST",
+            "REELS_TRENDING_ADS",
+        ] {
+            let plan = prepare_plan(create(
+                MutationResourceType::ReachFrequencyPrediction,
+                json!({"action": "quote", "product_type": product}),
+            ))
+            .unwrap();
+            assert!(
+                plan.request
+                    .form
+                    .contains(&("product_type".into(), product.into()))
+            );
+        }
+        for value in [json!("BURST"), json!(null), json!(1)] {
+            assert!(
+                prepare_plan(create(
+                    MutationResourceType::ReachFrequencyPrediction,
+                    json!({"product_type": value}),
+                ))
+                .is_err()
+            );
+        }
     }
 
     #[test]

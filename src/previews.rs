@@ -39,10 +39,10 @@ pub struct ListAdPreviewsInput {
 #[serde(deny_unknown_fields)]
 pub(crate) struct GenerateCreativePreviewsInput {
     pub ad_account_id: String,
-    /// Existing creative as {"id":"..."}, or the bounded v26 creative specification to preview.
+    /// Existing creative as {"id":"..."}, or a bounded creative specification to preview.
     pub creative: Map<String, Value>,
     pub ad_format: AdPreviewFormat,
-    /// Optional v26 preview parameters: locale, dimensions, product IDs, dynamic specs and render options.
+    /// Optional preview parameters: locale, dimensions, product IDs, dynamic specs and render options.
     pub options: Option<Map<String, Value>>,
 }
 
@@ -140,7 +140,7 @@ fn build_creative_preview_request(
     Ok((endpoint, params))
 }
 
-/// Meta v26 preview formats. Availability depends on the creative and placement.
+/// Meta preview formats. Availability depends on the creative and placement.
 #[derive(Debug, Clone, Copy, Deserialize, Serialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum AdPreviewFormat {

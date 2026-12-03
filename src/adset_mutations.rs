@@ -8,6 +8,7 @@ use serde_json::Value;
 use crate::{
     audience_estimate::{
         AudienceEstimateTargeting, FlexibleTargetingGroup, PublisherPlatform, TargetingId,
+        validate_mobile_targeting,
     },
     bounded_json::credential_value,
     error::{PublicError, ToolResponse},
@@ -368,7 +369,7 @@ pub enum AttributionEventType {
 #[derive(Debug, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct FrequencyControlSpec {
-    /// Meta v26 currently supports `IMPRESSIONS` for write operations.
+    /// Meta supports `IMPRESSIONS` for write operations.
     pub event: FrequencyControlEvent,
     /// Frequency interval, from 1 through 90 days.
     #[schemars(range(min = 1, max = 90))]
@@ -864,6 +865,7 @@ fn validate_targeting(
     }
     validate_flexible_spec(targeting.flexible_spec.as_deref())?;
     validate_targeting_lists(targeting)?;
+    validate_mobile_targeting(targeting)?;
     Ok(())
 }
 
@@ -1481,6 +1483,89 @@ mod tests {
                         .to_owned(),
                 ),
             ]
+        );
+    }
+
+    #[test]
+    fn sends_mobile_targeting_with_the_device_opt_out() {
+        let input: CreateAdSetInput = serde_json::from_value(json!({
+            "ad_account_id": "123",
+            "campaign_id": "456",
+            "name": "Sales",
+            "optimization_goal": "LINK_CLICKS",
+            "billing_event": "IMPRESSIONS",
+            "budget": {"kind": "campaign"},
+            "targeting": {
+                "geo_locations": {"countries": ["US"]},
+                "user_os": ["Android"],
+                "user_device": ["Galaxy S6"],
+                "targeting_automation": {
+                    "advantage_audience": true,
+                    "individual_setting": {"device": false}
+                }
+            }
+        }))
+        .expect("typed mobile targeting");
+        let request = build_create_request(&input).expect("valid request");
+        let targeting = request
+            .form
+            .iter()
+            .find(|(key, _)| key == "targeting")
+            .map(|(_, value)| value.as_str());
+        assert_eq!(
+            targeting,
+            Some(
+                "{\"geo_locations\":{\"countries\":[\"US\"]},\"targeting_automation\":{\"advantage_audience\":1,\"individual_setting\":{\"device\":0}},\"user_device\":[\"Galaxy S6\"],\"user_os\":[\"Android\"]}"
+            )
+        );
+
+        let update = |targeting: Value| {
+            let input: UpdateAdSetInput = serde_json::from_value(json!({
+                "ad_account_id": "123",
+                "ad_set_id": "789",
+                "targeting": targeting
+            }))
+            .expect("closed valid shape");
+            build_update_request(&input)
+        };
+        let form = |targeting: Value| update(targeting).expect("valid update").form;
+        assert_eq!(
+            form(json!({
+                "geo_locations": {"countries": ["US"]},
+                "user_os": ["iOS"],
+                "targeting_automation": {
+                    "advantage_audience": false,
+                    "individual_setting": {"device": true}
+                }
+            })),
+            vec![(
+                "targeting".to_owned(),
+                "{\"geo_locations\":{\"countries\":[\"US\"]},\"targeting_automation\":{\"advantage_audience\":0,\"individual_setting\":{\"device\":1}},\"user_os\":[\"iOS\"]}".to_owned(),
+            )]
+        );
+        assert_eq!(
+            form(json!({
+                "geo_locations": {"countries": ["US"]},
+                "user_os": ["iOS"]
+            })),
+            vec![(
+                "targeting".to_owned(),
+                "{\"geo_locations\":{\"countries\":[\"US\"]},\"user_os\":[\"iOS\"]}".to_owned(),
+            )]
+        );
+        assert!(
+            update(json!({
+                "geo_locations": {"countries": ["US"]},
+                "user_device": ["Galaxy S6"]
+            }))
+            .is_err()
+        );
+        assert!(
+            update(json!({
+                "geo_locations": {"countries": ["US"]},
+                "user_os": [""]
+            }))
+            .is_err()
         );
     }
 

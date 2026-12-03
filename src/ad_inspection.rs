@@ -21,7 +21,7 @@ use crate::{
 pub(crate) struct InspectAdObjectInput {
     pub kind: AdObjectKind,
     pub object_id: String,
-    /// Opt into large specs, review feedback or diagnostics by selecting simple v26 field names.
+    /// Opt into large specs, review feedback or diagnostics by selecting simple field names.
     #[schemars(length(min = 1, max = 30), inner(length(min = 1, max = 64)))]
     pub fields: Vec<String>,
 }
@@ -311,7 +311,7 @@ fn targeting_request(input: &QueryTargetingInput) -> Result<(String, Params), Pu
 impl MetaAdsServer {
     #[tool(
         name = "inspect_ad_object",
-        description = "Read selected v26 fields from an ad object. Use for full creative/targeting specs, review feedback, delivery issues, attribution settings, media status or audience rules; request only what is needed.",
+        description = "Read selected v27 fields from an ad object. Use for full creative/targeting specs, review feedback, delivery issues, attribution settings, media status or audience rules; request only what is needed.",
         annotations(read_only_hint = true, open_world_hint = true)
     )]
     async fn inspect_ad_object(
@@ -359,7 +359,7 @@ impl MetaAdsServer {
 
     #[tool(
         name = "query_targeting",
-        description = "Browse, search, suggest, validate or describe account targeting; estimate delivery and read minimum budgets. Accepts bounded documented v26 parameters for the selected operation.",
+        description = "Browse, search, suggest, validate or describe account targeting; estimate delivery and read minimum budgets. Accepts bounded documented v27 parameters for the selected operation.",
         annotations(read_only_hint = true, open_world_hint = true)
     )]
     async fn query_targeting(
