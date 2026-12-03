@@ -19,7 +19,7 @@ use crate::{
 };
 
 const FORM_FIELDS: &str = "id,name,status,created_time,leads_count";
-const FORM_DETAIL_FIELDS: &str = "id,name,status,page_id,locale,questions,privacy_policy_url,thank_you_page,is_optimized_for_quality,phone_otp_verification_type";
+const FORM_DETAIL_FIELDS: &str = "id,name,status,page_id,locale,questions,privacy_policy_url,thank_you_page,is_optimized_for_quality";
 const LEAD_FIELDS: &str = "id,created_time,form_id,ad_id,is_organic";
 const LEAD_DETAIL_FIELDS: &str =
     "id,created_time,form_id,ad_id,field_data,custom_disclaimer_responses";
@@ -50,7 +50,7 @@ const CREATE_FIELDS: &[&str] = &[
 #[serde(deny_unknown_fields)]
 pub(crate) struct ReadLeadDataInput {
     pub target: LeadReadTarget,
-    /// Select extra fields, including field_data for submitted answers; default pages are compact.
+    /// Select fields such as phone_otp_verification_type for a form or field_data for lead answers.
     pub options: Option<ReadOptions>,
 }
 
@@ -819,7 +819,7 @@ mod tests {
     }
 
     #[test]
-    fn v27_phone_verification_accepts_legacy_and_eligible_optional_forms() {
+    fn v27_phone_verification_preserves_legacy_and_requires_an_account_for_optional() {
         let field = "phone_otp_verification_type";
         let mut input = form();
         input
@@ -879,8 +879,11 @@ mod tests {
             let body = r#"{"id":"20","phone_otp_verification_type":null}"#;
             socket.write_all(format!("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).as_bytes()).await.unwrap();
         });
-        let input: ReadLeadDataInput =
-            serde_json::from_value(json!({"target": {"kind": "form", "form_id": "20"}})).unwrap();
+        let input: ReadLeadDataInput = serde_json::from_value(json!({
+            "target": {"kind": "form", "form_id": "20"},
+            "options": {"fields": ["id", "phone_otp_verification_type"]}
+        }))
+        .unwrap();
         let (endpoint, params) = read_request(&input).unwrap();
         let ToolResponse::Success { data } = graph_tools::read(&graph, &endpoint, params).await
         else {

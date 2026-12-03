@@ -111,7 +111,7 @@ pub struct ManageCustomAudienceUsersInput {
     pub schema: Vec<UserIdentifierSchema>,
     /// Rows whose values exactly match the schema order. PII is normalized and
     /// SHA-256 hashed locally. Meta identifiers, EXTERN_ID, and LOOKALIKE_VALUE
-    /// use the plaintext wire shown by Meta's tagged v26 examples; verify the
+    /// use the plaintext wire shown by Meta's examples; verify the
     /// documented SDK/example conflict on the target account.
     #[schemars(
         length(min = 1, max = 1_000),

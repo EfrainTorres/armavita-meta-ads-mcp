@@ -54,13 +54,14 @@ The current Rust branch uses Graph and Marketing API v27. The published 2.0.0-rc
 - **Reach and frequency** quotes use `product_type` for Ads Burst and Ads Super Burst.
   Remove `meta_moment_maker_spec` from ad-set and prediction requests.
 - **Product showcase** can turn on automatically when Meta finds a close catalog match. Set
-  `opt_out_product_extensions: true` in `create_ad_creative` to opt out. To change the setting
-  on an existing ad, create a replacement creative.
+  `opt_out_product_extensions` to `true` in `create_ad_creative`. In an advanced plan, set
+  `degrees_of_freedom_spec.creative_features_spec.product_extensions.enroll_status` to `OPT_OUT`.
+  To change the setting on an existing ad, create a replacement creative.
 - **Instant Forms** support required, optional, or disabled phone verification through
   `fields.phone_otp_verification_type`. For `OTP_OPTIONAL`, include the eligible
   `fields.ad_account_id`. Keep using `is_phone_sms_verify_enabled` for legacy requests, or switch
-  to the new field.
-- **Market reporting** uses `comscore_market` in place of the retired `dma` breakdown.
+  to the new field. Request `phone_otp_verification_type` in `read_lead_data` to see the saved mode.
+- **Market reporting** uses `comscore_market`. Meta retired the `dma` breakdown on every API version.
 
 [Meta's v27 changes](https://developers.facebook.com/documentation/ads-commerce/marketing-api/marketing-api-changelog/version27.0)
 and [market reporting update](https://developers.facebook.com/documentation/ads-commerce/marketing-api/out-of-cycle-changes/occ-2026).

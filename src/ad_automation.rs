@@ -736,6 +736,7 @@ fn value_change(input: AutomationChange<ValueRuleChange>) -> Result<Request, Pub
                 &["product_type", "is_default_setting"],
             ))
         }
+        // The v27 Value Rules guide documents this edge. SDK 27.0.1 uses deleteruleset.
         ValueRuleChange::Delete { rule_set_id } => Ok(Request::post(
             format!(
                 "{}/delete_rule_set",

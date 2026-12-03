@@ -499,6 +499,7 @@ pub(crate) struct CreateFeedErrorReportInput {
 pub(crate) enum CatalogAdConfigurationAction {
     CreateCategories,
     UpdateGeneratedImages,
+    /// Requires Collaborative Ads access. Availability on v27 is unconfirmed.
     SetCollaborativeImageBank,
     SubmitMarketplaceDeals,
     SubmitMarketplaceSellers,

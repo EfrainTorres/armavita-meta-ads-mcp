@@ -125,10 +125,9 @@ pub struct TargetingAutomation {
 #[derive(Debug, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct IndividualAutomationSetting {
-    /// "Reach more people across other mobile devices" (v27). For Sales ad sets that
-    /// target `user_device` or `user_os`, Meta turns it on when omitted; send `false`
-    /// to keep delivery on the targeted devices/OS. Repeat the choice when replacing targeting.
-    /// Sent to Meta as `1` or `0`.
+    /// Meta turns on device expansion by default when creating eligible Sales ad sets.
+    /// Set false to keep device and OS limits. Repeat the choice when replacing targeting.
+    /// Sent to Meta as 1 or 0.
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
@@ -180,7 +179,7 @@ pub enum FacebookPosition {
     Notification,
 }
 
-/// Current v26 positions; removed Instagram `explore` is rejected.
+/// Supported Instagram placements.
 #[derive(Debug, Clone, Copy, Deserialize, Serialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum InstagramPosition {
@@ -206,7 +205,7 @@ pub enum AudienceNetworkPosition {
     RewardedVideo,
 }
 
-/// Current v26 positions; removed Messenger `story` is rejected.
+/// Supported Messenger placements.
 #[derive(Debug, Clone, Copy, Deserialize, Serialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum MessengerPosition {

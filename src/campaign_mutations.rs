@@ -718,7 +718,7 @@ fn normalize_categories(values: &[SpecialAdCategory]) -> Result<Vec<&'static str
     if values.len() > MAX_SPECIAL_CATEGORIES {
         return Err(PublicError::invalid_input(
             "too many special-ad categories",
-            "Provide at most the six distinct categories exposed by Meta v26",
+            "Provide at most six distinct special ad categories",
         ));
     }
     let mut output = Vec::with_capacity(values.len());
