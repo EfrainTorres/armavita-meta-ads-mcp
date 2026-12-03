@@ -1,11 +1,9 @@
 use std::{fs, path::Path, process::Stdio};
 
 use rmcp::{
-    ClientHandler, ServiceExt,
-    model::{
-        CallToolRequestParams, ClientCapabilities, ClientConfig, Implementation, ProtocolVersion,
-        RequestMetaObject, ResultType,
-    },
+    ServiceExt,
+    model::{CallToolRequestParams, ProtocolVersion, ResultType},
+    service::{ClientLifecycleMode, ClientServiceExt},
     transport::{ConfigureCommandExt, TokioChildProcess},
 };
 
@@ -42,17 +40,6 @@ fn invalid_cli_arguments_are_not_echoed_into_diagnostics() {
     assert!(!diagnostics.contains("synthetic-sensitive-value"));
 }
 
-#[derive(Clone)]
-struct CurrentClient;
-
-impl ClientHandler for CurrentClient {
-    fn get_info(&self) -> ClientConfig {
-        let mut info = ClientConfig::default();
-        info.protocol_version = ProtocolVersion::V_2026_07_28;
-        info
-    }
-}
-
 #[tokio::test]
 async fn binary_negotiates_lists_tools_and_returns_structured_errors() {
     let empty_home = std::env::temp_dir().join(format!(
@@ -68,6 +55,10 @@ async fn binary_negotiates_lists_tools_and_returns_structured_errors() {
         .map(|tool| tool.name.as_ref())
         .collect::<Vec<_>>();
     assert_eq!(names.len(), 125);
+    assert_eq!(
+        tools.iter().filter(|t| t.output_schema.is_some()).count(),
+        124
+    );
     assert!(names.windows(2).all(|pair| pair[0] < pair[1]));
     for required in [
         "apply_mutation_plan",
@@ -112,14 +103,19 @@ async fn binary_supports_current_discovery_and_result_shape() {
         std::process::id()
     ));
     fs::create_dir_all(&empty_home).unwrap();
-    let client = CurrentClient.serve(transport(&empty_home)).await.unwrap();
-    let mut metadata = RequestMetaObject::new();
-    metadata.set_protocol_version(ProtocolVersion::V_2026_07_28);
-    metadata.set_client_info(Implementation::new("contract-test", "0.1.0"));
-    metadata.set_client_capabilities(ClientCapabilities::default());
-    let discovery = client.discover(metadata).await.unwrap();
-    let server_info = discovery.server_info().unwrap();
-    assert_eq!(server_info.name, "armavita-meta-ads-mcp");
+    let client = ()
+        .serve_with_lifecycle(
+            transport(&empty_home),
+            ClientLifecycleMode::Discover {
+                preferred_versions: vec![ProtocolVersion::V_2026_07_28],
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        client.peer_info().unwrap().server_info.name,
+        "armavita-meta-ads-mcp"
+    );
 
     let tools = client.list_all_tools().await.unwrap();
     assert_eq!(tools.len(), 125);
@@ -128,14 +124,7 @@ async fn binary_supports_current_discovery_and_result_shape() {
         .call_tool(CallToolRequestParams::new("list_ad_accounts"))
         .await
         .unwrap();
-    // rmcp omits resultType for sessions opened with `initialize`; when present it
-    // must say the result is complete.
-    assert!(
-        result
-            .result_type
-            .as_ref()
-            .is_none_or(|kind| *kind == ResultType::COMPLETE)
-    );
+    assert_eq!(result.result_type, Some(ResultType::COMPLETE));
     assert_eq!(result.is_error, Some(true));
 
     client.cancel().await.unwrap();
