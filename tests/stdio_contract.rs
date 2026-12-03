@@ -112,8 +112,10 @@ async fn binary_supports_current_discovery_and_result_shape() {
         )
         .await
         .unwrap();
+    let peer = client.peer_info().unwrap();
+    assert_eq!(peer.protocol_version, ProtocolVersion::V_2026_07_28);
     assert_eq!(
-        client.peer_info().unwrap().server_info.name,
+        peer.server_info.as_ref().unwrap().name,
         "armavita-meta-ads-mcp"
     );
 
