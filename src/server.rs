@@ -1540,7 +1540,7 @@ impl MetaAdsServer {
 
     #[tool(
         name = "create_reach_frequency_prediction",
-        description = "Create one bounded Graph v27 budget-to-reach quote without reserving inventory; verify the prediction list before retrying an ambiguous failure.",
+        description = "Create one bounded Graph v27 budget-to-reach quote without reserving inventory. Choose a product type for burst inventory. Verify the prediction list before retrying an ambiguous failure.",
         annotations(
             title = "Create Meta reach/frequency prediction",
             read_only_hint = false,
@@ -1581,7 +1581,7 @@ impl MetaAdsServer {
 
     #[tool(
         name = "create_threads_account",
-        description = "Create one Instagram- or Page-backed Threads account; Meta (v26+) does not accept its ID as a creative input.",
+        description = "Create one Instagram- or Page-backed Threads account; Meta does not accept its ID as a creative input.",
         annotations(
             title = "Create Meta Threads account",
             read_only_hint = false,

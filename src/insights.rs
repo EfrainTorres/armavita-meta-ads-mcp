@@ -76,7 +76,7 @@ graph_enum!(InsightDatePreset {
     Yesterday => "yesterday",
 });
 
-// Exact ActionAttributionWindows enum from Meta's v26.0 generated SDK.
+// ActionAttributionWindows from Meta's Business SDK.
 graph_enum!(ActionAttributionWindow {
     OneDayClick => "1d_click",
     OneDayEv => "1d_ev",
@@ -136,7 +136,7 @@ pub struct ListInsightsInput {
     pub action_breakdowns: Option<Vec<String>>,
     /// Summary action breakdown names; maximum 10.
     pub summary_action_breakdowns: Option<Vec<String>>,
-    /// Meta v26.0 attribution windows. Values remain separate in each row.
+    /// Meta attribution windows. Values remain separate in each row.
     pub action_attribution_windows: Option<Vec<ActionAttributionWindow>>,
     /// Optional filters, sorting, attribution settings, summaries and multiple date ranges.
     pub options: Option<InsightOptions>,
@@ -168,7 +168,7 @@ pub struct CreateInsightsJobInput {
     pub action_breakdowns: Option<Vec<String>>,
     /// Summary action breakdown names; maximum 10.
     pub summary_action_breakdowns: Option<Vec<String>>,
-    /// Meta v26.0 attribution windows. Values remain separate in each row.
+    /// Meta attribution windows. Values remain separate in each row.
     pub action_attribution_windows: Option<Vec<ActionAttributionWindow>>,
     pub options: Option<InsightOptions>,
     /// Optional asynchronous export format: CSV or XLS.
@@ -950,7 +950,7 @@ fn append_attribution_windows(
     let encoded = serde_json::to_string(&values).map_err(|_| {
         PublicError::invalid_input(
             "action_attribution_windows could not be encoded",
-            "Use values from the v26.0 attribution-window enum",
+            "Use values from the Meta attribution-window enum",
         )
     })?;
     query.push(("action_attribution_windows".to_owned(), encoded));
@@ -1373,7 +1373,7 @@ mod tests {
     }
 
     #[test]
-    fn accepts_exact_v26_attribution_window_enum() {
+    fn accepts_the_meta_attribution_window_enum() {
         let values = [
             "1d_click",
             "1d_ev",

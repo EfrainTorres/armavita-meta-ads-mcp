@@ -302,7 +302,7 @@ pub(crate) struct WriteCatalogObjectInput {
     pub operation: CatalogWriteOperation,
     /// Create: business ID for catalog; catalog ID for sets/feeds/items/groups; feed ID for rules/schedules. Update: object ID.
     pub target_id: String,
-    /// Official v26 fields. Common fields: name, filter (sets), schedule/update_schedule (feeds), attribute/rule_type/params (rules). Schedules must be objects with credential-free HTTPS URLs.
+    /// Supported fields. Common fields: name, filter (sets), schedule/update_schedule (feeds), attribute/rule_type/params (rules). Schedules must be objects with credential-free HTTPS URLs.
     pub fields: Map<String, Value>,
     /// Required when enabling feed deletion; otherwise omit.
     #[schemars(

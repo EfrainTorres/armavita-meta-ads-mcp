@@ -283,7 +283,7 @@ pub struct LookalikeSpecInput {
     pub ratio: Option<f64>,
     /// Optional range start in 0.01 steps; requires `ratio` and must be smaller.
     pub starting_ratio: Option<f64>,
-    /// Permit Meta to use seed members from every country.
+    /// Allow Meta to find seed members in another country when it cannot find 100 in one.
     pub allow_international_seeds: Option<bool>,
 }
 

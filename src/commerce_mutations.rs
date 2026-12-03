@@ -95,7 +95,7 @@ const BATCH_TYPED_FIELDS: &[&str] = &[
     "item_group_id",
 ];
 
-/// Create or update one product by stable retailer ID through Meta v26's
+/// Create or update one product by stable retailer ID through Meta's
 /// `/products` edge. Repeating the same input has the same catalog effect.
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]

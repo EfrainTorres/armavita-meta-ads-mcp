@@ -21,7 +21,7 @@ use crate::{
 pub(crate) struct InspectAdObjectInput {
     pub kind: AdObjectKind,
     pub object_id: String,
-    /// Opt into large specs, review feedback or diagnostics by selecting simple v26 field names.
+    /// Opt into large specs, review feedback or diagnostics by selecting simple field names.
     #[schemars(length(min = 1, max = 30), inner(length(min = 1, max = 64)))]
     pub fields: Vec<String>,
 }

@@ -13,6 +13,8 @@ const MAX_TARGETING_IDS: usize = 500;
 const MAX_FLEXIBLE_GROUPS: usize = 25;
 const MAX_FLEXIBLE_ITEMS: usize = 1_000;
 const MAX_PLACEMENTS: usize = 32;
+const MAX_MOBILE_VALUES: usize = 500;
+const MAX_MOBILE_VALUE_CHARS: usize = 128;
 const MAX_TARGETING_BYTES: usize = 64 * 1024;
 
 type EstimateRequest = (String, Vec<(String, String)>);
@@ -22,7 +24,7 @@ type EstimateRequest = (String, Vec<(String, String)>);
 pub struct EstimateAudienceSizeInput {
     /// Numeric Meta ad-account ID, with or without the `act_` prefix.
     pub ad_account_id: String,
-    /// Bounded common v26 targeting. At least one country is required.
+    /// Common targeting fields. At least one country is required.
     pub targeting: AudienceEstimateTargeting,
 }
 
@@ -52,6 +54,19 @@ pub struct AudienceEstimateTargeting {
     pub flexible_spec: Option<Vec<FlexibleTargetingGroup>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub device_platforms: Option<Vec<DevicePlatform>>,
+    /// Mobile operating systems named by targeting search `class=user_os`, such as
+    /// `iOS`, `Android`, or `Android_ver_8.0_and_above`. Meta rejects a version of
+    /// one OS combined with the other OS. Since v27, creating an eligible Sales ad set
+    /// with this field turns on `targeting_automation.individual_setting.device`
+    /// unless it is `false`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(length(min = 1, max = 500), inner(length(min = 1, max = 128)))]
+    pub user_os: Option<Vec<String>>,
+    /// Mobile device names from targeting search `class=user_device`, such as
+    /// `Galaxy S6`. Requires `user_os`, and each device must match it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(length(min = 1, max = 500), inner(length(min = 1, max = 128)))]
+    pub user_device: Option<Vec<String>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub publisher_platforms: Option<Vec<PublisherPlatform>>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -112,7 +127,8 @@ pub struct TargetingAutomation {
 pub struct IndividualAutomationSetting {
     /// "Reach more people across other mobile devices" (v27). For Sales ad sets that
     /// target `user_device` or `user_os`, Meta turns it on when omitted; send `false`
-    /// to keep delivery on the targeted devices/OS. Sent to Meta as `1` or `0`.
+    /// to keep delivery on the targeted devices/OS. Repeat the choice when replacing targeting.
+    /// Sent to Meta as `1` or `0`.
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
@@ -335,6 +351,39 @@ fn validate_targeting(targeting: &AudienceEstimateTargeting) -> Result<(), Publi
     }
     validate_flexible_spec(targeting.flexible_spec.as_deref())?;
     validate_nonempty_lists(targeting)?;
+    validate_mobile_targeting(targeting)?;
+    Ok(())
+}
+
+/// Shared by audience estimates and typed ad-set writes. Meta matches the values.
+pub(crate) fn validate_mobile_targeting(
+    targeting: &AudienceEstimateTargeting,
+) -> Result<(), PublicError> {
+    let malformed = targeting
+        .user_os
+        .iter()
+        .chain(&targeting.user_device)
+        .any(|values| {
+            values.is_empty()
+                || values.len() > MAX_MOBILE_VALUES
+                || values.iter().any(|value| {
+                    value.trim().is_empty()
+                        || value.chars().count() > MAX_MOBILE_VALUE_CHARS
+                        || value.chars().any(char::is_control)
+                })
+        });
+    if malformed {
+        return Err(PublicError::invalid_input(
+            "user_os and user_device must list 1 through 500 plain-text values of at most 128 characters",
+            "Use names returned by targeting search for `user_os` or `user_device`",
+        ));
+    }
+    if targeting.user_device.is_some() && targeting.user_os.is_none() {
+        return Err(PublicError::invalid_input(
+            "user_device requires user_os",
+            "Add the operating system the devices run, such as `Android` for `Galaxy S6`",
+        ));
+    }
     Ok(())
 }
 
@@ -524,6 +573,43 @@ mod tests {
                 .get("individual_setting")
                 .is_none()
         );
+    }
+
+    #[test]
+    fn sends_mobile_os_and_device_lists_as_given() {
+        let mut input = minimal_input();
+        input.targeting.user_os = Some(vec!["Android".to_owned()]);
+        input.targeting.user_device = Some(vec!["Galaxy S6".to_owned(), "One m9".to_owned()]);
+        let (_, query) = build_request(&input).expect("valid request");
+        let targeting: Value = serde_json::from_str(&query[0].1).expect("targeting JSON");
+        assert_eq!(targeting["user_os"], json!(["Android"]));
+        assert_eq!(targeting["user_device"], json!(["Galaxy S6", "One m9"]));
+
+        let (_, query) = build_request(&minimal_input()).expect("valid request");
+        let targeting: Value = serde_json::from_str(&query[0].1).expect("targeting JSON");
+        assert!(targeting.get("user_os").is_none());
+        assert!(targeting.get("user_device").is_none());
+    }
+
+    #[test]
+    fn bounds_mobile_lists_and_requires_os_for_devices() {
+        fn accepts(os: Option<Vec<&str>>, devices: Option<Vec<&str>>) -> bool {
+            let owned = |values: Vec<&str>| values.into_iter().map(str::to_owned).collect();
+            let mut input = minimal_input();
+            input.targeting.user_os = os.map(owned);
+            input.targeting.user_device = devices.map(owned);
+            build_request(&input).is_ok()
+        }
+        let long = "x".repeat(129);
+
+        assert!(accepts(Some(vec!["iOS", "Android"]), None));
+        assert!(accepts(Some(vec!["Android"; 500]), Some(vec!["Galaxy S6"])));
+        assert!(!accepts(None, Some(vec!["Galaxy S6"])));
+        assert!(!accepts(Some(vec![]), None));
+        assert!(!accepts(Some(vec!["Android"; 501]), None));
+        assert!(!accepts(Some(vec!["  "]), None));
+        assert!(!accepts(Some(vec![long.as_str()]), None));
+        assert!(!accepts(Some(vec!["Android"]), Some(vec!["Galaxy\nS6"])));
     }
 
     #[test]

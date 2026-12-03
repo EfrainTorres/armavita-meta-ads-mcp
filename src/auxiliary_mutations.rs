@@ -30,10 +30,10 @@ pub struct GrantBrandedContentAdPermissionInput {
     /// Numeric brand Instagram professional-account ID.
     #[schemars(length(min = 1, max = 64), regex(pattern = "^[0-9]{1,64}$"))]
     pub instagram_business_account_id: String,
-    /// Numeric creator Instagram account ID (`creator_instagram_account` in Meta v26).
+    /// Numeric creator Instagram account ID (`creator_instagram_account` in Meta's API).
     #[schemars(length(min = 1, max = 64), regex(pattern = "^[0-9]{1,64}$"))]
     pub creator_instagram_account: String,
-    /// Creator username without `@` (`creator_instagram_username` in Meta v26).
+    /// Creator username without `@` (`creator_instagram_username` in Meta's API).
     #[schemars(length(min = 1, max = 30), regex(pattern = "^[A-Za-z0-9._]{1,30}$"))]
     pub creator_instagram_username: String,
 }
@@ -46,10 +46,10 @@ pub struct RevokeBrandedContentAdPermissionInput {
     /// Numeric brand Instagram professional-account ID.
     #[schemars(length(min = 1, max = 64), regex(pattern = "^[0-9]{1,64}$"))]
     pub instagram_business_account_id: String,
-    /// Numeric creator Instagram account ID (`creator_instagram_account` in Meta v26).
+    /// Numeric creator Instagram account ID (`creator_instagram_account` in Meta's API).
     #[schemars(length(min = 1, max = 64), regex(pattern = "^[0-9]{1,64}$"))]
     pub creator_instagram_account: String,
-    /// Creator username without `@` (`creator_instagram_username` in Meta v26).
+    /// Creator username without `@` (`creator_instagram_username` in Meta's API).
     #[schemars(length(min = 1, max = 30), regex(pattern = "^[A-Za-z0-9._]{1,30}$"))]
     pub creator_instagram_username: String,
     /// Exact phrase proving the operator approved this removal.
@@ -62,7 +62,7 @@ pub struct RevokeBrandedContentAdPermissionInput {
 
 /// Create a bounded budget-to-reach quote for reservation planning. This does
 /// not reserve inventory and exposes only the common Page/optional-Instagram
-/// subset of Meta v26.
+/// subset of Meta's reservation inputs.
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CreateReachFrequencyPredictionInput {
@@ -100,24 +100,38 @@ pub struct CreateReachFrequencyPredictionInput {
     /// Optional positive lifetime frequency cap.
     #[schemars(range(min = 1))]
     pub frequency_cap: Option<u16>,
-    /// Optional burst product (v27). Replaces the removed `meta_moment_maker_spec`;
-    /// Meta derives saturation server-side.
+    /// Optional reservation inventory type. Meta derives saturation for Ads Burst and Ads Super Burst.
     pub product_type: Option<ReservationProductType>,
 }
 
-#[derive(Debug, Clone, Copy, Deserialize, Serialize, JsonSchema)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum ReservationProductType {
+    Standard,
     AdsBurst,
     AdsSuperBurst,
+    ReelsTrendingAds,
 }
 
 impl ReservationProductType {
-    const fn as_str(self) -> &'static str {
+    const ALL: [Self; 4] = [
+        Self::Standard,
+        Self::AdsBurst,
+        Self::AdsSuperBurst,
+        Self::ReelsTrendingAds,
+    ];
+
+    pub(crate) const fn as_str(self) -> &'static str {
         match self {
+            Self::Standard => "STANDARD",
             Self::AdsBurst => "ADS_BURST",
             Self::AdsSuperBurst => "ADS_SUPER_BURST",
+            Self::ReelsTrendingAds => "REELS_TRENDING_ADS",
         }
+    }
+
+    pub(crate) fn is_wire_value(value: &str) -> bool {
+        Self::ALL.into_iter().any(|kind| kind.as_str() == value)
     }
 }
 
@@ -152,8 +166,8 @@ impl ReservationObjective {
     }
 }
 
-/// Create one API-backed Threads account through a zero-parameter v26 POST.
-/// Meta v26 creatives do not accept the returned ID, and repeat behavior is unspecified.
+/// Create one API-backed Threads account through a zero-parameter POST.
+/// Meta ad creatives do not accept the returned ID, and repeat behavior is unspecified.
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CreateThreadsAccountInput {

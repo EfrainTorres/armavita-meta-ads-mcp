@@ -92,7 +92,7 @@ pub struct UpdateAdInput {
     pub pixel_tracking: Option<PixelTracking>,
 }
 
-/// Copy an ad through Meta's v26 `/copies` edge. This non-idempotent mutation
+/// Copy an ad through Meta's `/copies` edge. This non-idempotent mutation
 /// defaults to `PAUSED`; a repeated call can create another copy.
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -131,12 +131,12 @@ pub struct CreateAdCreativeInput {
     /// Optional query-string tags without a leading `?`; never include secrets.
     #[schemars(length(min = 1, max = 2048))]
     pub url_tags: Option<String>,
-    /// Set `true` to opt out of product extensions (Product showcase), which Meta
-    /// can enable automatically on eligible creatives since v27. Omit to keep Meta's default.
+    /// Set true to keep Meta from automatically showing catalog products with this creative.
+    /// Meta decides when it processes an eligible ad. Set this when creating the creative.
     pub opt_out_product_extensions: Option<bool>,
 }
 
-/// Rename an existing creative. Meta v26 does not permit content/spec updates on
+/// Rename an existing creative. Meta does not permit content/spec updates on
 /// the AdCreative node; create a new creative and swap the ad instead.
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -281,7 +281,7 @@ pub enum AdCreativeContent {
         #[schemars(length(min = 2, max = 10))]
         cards: Vec<CarouselCard>,
     },
-    /// Bounded image and text variants using the documented v26 asset-feed shape.
+    /// Bounded image and text variants using Meta's asset-feed format.
     FlexibleImage {
         #[schemars(length(min = 1, max = 64), regex(pattern = "^[0-9]{1,64}$"))]
         page_id: String,
@@ -370,7 +370,7 @@ pub enum CarouselMedia {
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CreativeCallToAction {
-    /// Button type from the bounded commonly used v26 set.
+    /// Button type from the supported creative call-to-action types.
     pub button: CreativeCallToActionType,
     /// Optional numeric lead-generation form ID.
     #[schemars(length(min = 1, max = 64), regex(pattern = "^[0-9]{1,64}$"))]
@@ -1733,8 +1733,11 @@ mod tests {
         )
         .unwrap();
         assert_eq!(
-            spec["creative_features_spec"]["product_extensions"]["enroll_status"],
-            "OPT_OUT"
+            spec["creative_features_spec"]["product_extensions"],
+            serde_json::json!({
+                "enroll_status": "OPT_OUT",
+                "action_metadata": {"type": "MANUAL"}
+            })
         );
         for opt_out in [None, Some(false)] {
             let request = build_create_creative_request(&input(opt_out)).unwrap();
