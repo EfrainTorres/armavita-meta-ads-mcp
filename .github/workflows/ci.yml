@@ -1,0 +1,69 @@
+name: CI
+
+on:
+  push:
+    branches: [rust]
+  pull_request:
+    branches: [rust]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  RUSTFLAGS: -D warnings
+
+jobs:
+  check:
+    name: fmt, clippy, test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: Format
+        run: cargo fmt --all --check
+      - name: Clippy
+        run: cargo clippy --locked --all-targets
+      - name: Test
+        run: cargo test --locked
+
+  windows-gnu:
+    if: github.event_name != 'pull_request'
+    name: Windows x64 binary (cross, gnu)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    needs: check
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install cross toolchain
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends mingw-w64 cmake nasm
+          rustup target add x86_64-pc-windows-gnu
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: windows-gnu
+      - name: Build
+        run: cargo build --release --locked --target x86_64-pc-windows-gnu
+      - name: Checksum
+        run: |
+          cd target/x86_64-pc-windows-gnu/release
+          sha256sum armavita-meta-ads-mcp.exe > armavita-meta-ads-mcp.exe.sha256
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: armavita-meta-ads-mcp-windows-x64
+          path: |
+            target/x86_64-pc-windows-gnu/release/armavita-meta-ads-mcp.exe
+            target/x86_64-pc-windows-gnu/release/armavita-meta-ads-mcp.exe.sha256
+          if-no-files-found: error
+          retention-days: 14

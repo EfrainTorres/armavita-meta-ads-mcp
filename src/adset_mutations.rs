@@ -506,10 +506,9 @@ pub(crate) async fn clone_ad_set(
         Ok(request) => request,
         Err(error) => return ToolResponse::error(error),
     };
-    let ad_set_id = request
-        .endpoint
-        .strip_suffix("/copies")
-        .expect("validated static suffix");
+    let Some(ad_set_id) = request.endpoint.strip_suffix("/copies") else {
+        return ToolResponse::error(PublicError::internal("unexpected /copies endpoint"));
+    };
     if let Err(error) = verify_meta_node(
         graph,
         ad_set_id,
@@ -552,10 +551,10 @@ fn build_create_request(input: &CreateAdSetInput) -> Result<MutationRequest, Pub
     form.push(("campaign_id".to_owned(), campaign_id));
     form.push((
         "optimization_goal".to_owned(),
-        wire_enum(input.optimization_goal),
+        wire_enum(input.optimization_goal)?,
     ));
-    form.push(("billing_event".to_owned(), wire_enum(input.billing_event)));
-    form.push(("status".to_owned(), wire_enum(input.status)));
+    form.push(("billing_event".to_owned(), wire_enum(input.billing_event)?));
+    form.push(("status".to_owned(), wire_enum(input.status)?));
     append_create_budget(&mut form, &input.budget, input.end_time)?;
     form.push(("targeting".to_owned(), encode_targeting(&input.targeting)?));
     append_bid(&mut form, input.bid.as_ref())?;
@@ -595,13 +594,13 @@ fn build_update_request(input: &UpdateAdSetInput) -> Result<MutationRequest, Pub
         ));
     }
     if let Some(status) = input.status {
-        form.push(("status".to_owned(), wire_enum(status)));
+        form.push(("status".to_owned(), wire_enum(status)?));
     }
     if let Some(goal) = input.optimization_goal {
-        form.push(("optimization_goal".to_owned(), wire_enum(goal)));
+        form.push(("optimization_goal".to_owned(), wire_enum(goal)?));
     }
     if let Some(event) = input.billing_event {
-        form.push(("billing_event".to_owned(), wire_enum(event)));
+        form.push(("billing_event".to_owned(), wire_enum(event)?));
     }
     if let Some(budget) = &input.budget {
         append_update_budget(&mut form, budget)?;
@@ -645,7 +644,7 @@ fn build_clone_request(input: &CloneAdSetInput) -> Result<MutationRequest, Publi
             "deep_copy".to_owned(),
             input.deep_copy.unwrap_or(false).to_string(),
         ),
-        ("status_option".to_owned(), wire_enum(input.status)),
+        ("status_option".to_owned(), wire_enum(input.status)?),
     ];
     if let Some(campaign_id) = &input.target_campaign_id {
         form.push((
@@ -684,7 +683,7 @@ fn append_common_fields(
         ));
     }
     if let Some(destination_type) = destination_type {
-        form.push(("destination_type".to_owned(), wire_enum(destination_type)));
+        form.push(("destination_type".to_owned(), wire_enum(destination_type)?));
     }
     if let Some(placement) = placement_soft_opt_out {
         validate_placement_soft_opt_out(placement)?;
@@ -1071,7 +1070,7 @@ fn encode_promoted_object(object: &AdSetPromotedObject) -> Result<String, Public
     })?;
     value
         .as_object_mut()
-        .expect("promoted object serializes as an object")
+        .ok_or_else(|| PublicError::internal("promoted_object did not encode as an object"))?
         .remove("kind");
     encode_json_value(&value, MAX_NESTED_BYTES, "promoted_object")
 }
@@ -1130,7 +1129,7 @@ fn encode_rename(rename: &AdSetCopyRename) -> Result<String, PublicError> {
     }
     encode_nested(
         &RenameOptions {
-            rename_strategy: wire_enum(rename.strategy),
+            rename_strategy: wire_enum(rename.strategy)?,
             rename_prefix: prefix.as_deref(),
             rename_suffix: suffix.as_deref(),
         },
@@ -1198,10 +1197,12 @@ fn invalid_store_url() -> PublicError {
     )
 }
 
-fn wire_enum<T: Serialize>(value: T) -> String {
-    match serde_json::to_value(value).expect("enum serialization cannot fail") {
-        Value::String(value) => value,
-        _ => unreachable!("wire enums serialize as strings"),
+fn wire_enum<T: Serialize>(value: T) -> Result<String, PublicError> {
+    match serde_json::to_value(value) {
+        Ok(Value::String(value)) => Ok(value),
+        _ => Err(PublicError::internal(
+            "ad-set option did not encode as a string",
+        )),
     }
 }
 
@@ -1297,7 +1298,7 @@ fn cloned_ad_set(payload: &Value, status: AdSetCopyStatus) -> Result<ClonedAdSet
     let copied_object_count = match payload.get("ad_object_ids") {
         None | Some(Value::Null) => 0,
         Some(Value::Array(values)) if values.len() <= MAX_COPY_MAPPINGS => {
-            u16::try_from(values.len()).expect("copy mapping limit fits u16")
+            u16::try_from(values.len()).unwrap_or(u16::MAX)
         }
         _ => {
             return Err(ambiguous_result(
