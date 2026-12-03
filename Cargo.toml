@@ -6,7 +6,7 @@ readme = "README.md"
 repository = "https://github.com/EfrainTorres/armavita-meta-ads-mcp"
 keywords = ["ads", "facebook", "mcp", "meta"]
 categories = ["command-line-utilities"]
-include = ["/.gitignore", "/.mcp.json", "/Cargo.toml", "/LICENSE", "/README.md", "/SECURITY.md", "/docs/**", "/run.sh", "/src/**", "/tests/**", "/rust-toolchain.toml"]
+include = ["/.gitignore", "/.mcp.json", "/Cargo.toml", "/clippy.toml", "/LICENSE", "/README.md", "/SECURITY.md", "/docs/**", "/run.sh", "/src/**", "/tests/**", "/rust-toolchain.toml"]
 edition = "2024"
 rust-version = "1.98.0"
 license = "AGPL-3.0-only"
@@ -34,6 +34,10 @@ unsafe_code = "forbid"
 
 [lints.clippy]
 all = { level = "warn", priority = -1 }
+# Release builds abort on panic, so request paths return errors instead.
+expect_used = "warn"
+unwrap_used = "warn"
+panic = "warn"
 
 [profile.release]
 codegen-units = 1
